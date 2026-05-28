@@ -1,28 +1,133 @@
-import FAQ from "../models/FAQ.js";
-import { sendMessage } from "../services/whatsappService.js";
+import Session from "../models/Session.js";
+import {
+  sendCatalog,
+  sendContact,
+  sendDelivery,
+  sendEnquiry,
+  sendGreeting,
+  sendMainMenu,
+  sendService,
+} from "../services/messageTemplates.js";
 
-const DEFAULT_REPLY = `Thank you for contacting RN Valves & Faucets!
-We couldn't find an answer.
-Call us: +91-818-780-2314`;
+const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
+const RESET_TRIGGERS = ["hi", "hello", "hey", "start", "menu", "main"];
 
-const findBestFaqAnswer = async (incomingText) => {
-  const normalizedText = incomingText.toLowerCase();
-  const words = normalizedText.split(/\s+/).map((word) => word.replace(/[^\w]/g, "")).filter(Boolean);
+const getOrCreateSession = async (phone) => {
+  let session = await Session.findOne({ phone });
 
-  const faqs = await FAQ.find({ isActive: true });
-
-  for (const faq of faqs) {
-    const hasMatch = faq.keywords.some((keyword) => {
-      const normalizedKeyword = String(keyword).toLowerCase().trim();
-      return normalizedKeyword && (normalizedText.includes(normalizedKeyword) || words.includes(normalizedKeyword));
+  if (!session) {
+    session = await Session.create({
+      phone,
+      step: "language",
+      language: "en",
+      lastActivity: new Date(),
     });
+    console.log(`Created new session for ${phone}`);
+  }
 
-    if (hasMatch) {
-      return faq.answer;
+  return session;
+};
+
+const updateSession = async (phone, updates) => {
+  await Session.findOneAndUpdate(
+    { phone },
+    {
+      ...updates,
+      lastActivity: new Date(),
+    },
+    { new: true }
+  );
+};
+
+const resetSession = async (phone) => {
+  await updateSession(phone, {
+    step: "language",
+    language: "en",
+  });
+  console.log(`Session reset for ${phone}`);
+};
+
+const resetIfExpired = async (session) => {
+  const now = Date.now();
+  const lastActivityMs = new Date(session.lastActivity).getTime();
+  const inactiveFor = now - lastActivityMs;
+
+  if (inactiveFor > SESSION_TIMEOUT_MS) {
+    console.log(`Session expired for ${session.phone}. Inactive for ${inactiveFor} ms`);
+    await resetSession(session.phone);
+    return true;
+  }
+
+  return false;
+};
+
+const handleMessage = async (from, text) => {
+  const session = await getOrCreateSession(from);
+  const msg = (text || "").trim().toLowerCase();
+
+  const wasExpired = await resetIfExpired(session);
+  if (wasExpired) {
+    await sendGreeting(from);
+    return;
+  }
+
+  await updateSession(from, {});
+  console.log(`Session state for ${from}: step=${session.step}, language=${session.language}, msg=${msg}`);
+
+  if (RESET_TRIGGERS.includes(msg)) {
+    await resetSession(from);
+    await sendGreeting(from);
+    return;
+  }
+
+  if (session.step === "language") {
+    if (msg === "1") {
+      await updateSession(from, { language: "en", step: "menu" });
+      console.log(`Language selected EN by ${from}`);
+      await sendMainMenu(from, "en");
+      return;
+    }
+
+    if (msg === "2") {
+      await updateSession(from, { language: "hi", step: "menu" });
+      console.log(`Language selected HI by ${from}`);
+      await sendMainMenu(from, "hi");
+      return;
+    }
+
+    console.log(`Invalid language choice from ${from}. Re-sending greeting.`);
+    await sendGreeting(from);
+    return;
+  }
+
+  if (session.step === "menu") {
+    const lang = session.language || "en";
+    console.log(`Menu selection from ${from}: ${msg} (${lang})`);
+
+    switch (msg) {
+      case "1":
+        await sendCatalog(from, lang);
+        return;
+      case "2":
+        await sendEnquiry(from, lang);
+        return;
+      case "3":
+        await sendDelivery(from, lang);
+        return;
+      case "4":
+        await sendService(from, lang);
+        return;
+      case "5":
+        await sendContact(from, lang);
+        return;
+      default:
+        await sendMainMenu(from, lang);
+        return;
     }
   }
 
-  return null;
+  await resetSession(from);
+  await sendGreeting(from);
 };
 
 export const verifyWebhook = (req, res) => {
@@ -60,12 +165,7 @@ export const receiveWebhook = async (req, res) => {
           }
 
           console.log(`Incoming message from ${from}: ${text}`);
-
-          const faqAnswer = await findBestFaqAnswer(text);
-          const reply = faqAnswer || DEFAULT_REPLY;
-
-          await sendMessage(from, reply);
-          console.log(`Reply sent to ${from}: ${reply}`);
+          await handleMessage(from, text);
         }
       }
     }

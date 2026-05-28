@@ -1,3 +1,5 @@
 chat-bot/
 whatsapp-chatbot/server/.env
 whatsapp-chatbot/client/.env
+whatsapp-chatbot/server/node_modules/
+whatsapp-chatbot/client/node_modules/
