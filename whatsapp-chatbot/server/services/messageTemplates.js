@@ -1,31 +1,10 @@
-import { sendMessage } from "./whatsappService.js";
+import { sendButtonMessage, sendListMessage, sendMessage } from "./whatsappService.js";
 
 const messages = {
-  greeting: `👋 Welcome to *RN Valves & Faucets*!
-We manufacture premium faucets and valves.
-
-Please select your language:
-1️⃣ English
-2️⃣ हिंदी (Hindi)`,
+  greeting: "👋 Welcome to *RN Valves & Faucets*!\nWe manufacture premium faucets & valves.\n\nPlease select your language:",
   menu: {
-    en: `Please select what you need:
-
-1️⃣ 📦 Product Catalog
-2️⃣ ❓ Enquiry
-3️⃣ 🚚 Delivery Status
-4️⃣ 🔧 Service & Support
-5️⃣ 📞 Contact Us
-
-Reply with a number (1-5)`,
-    hi: `कृपया अपनी जरूरत चुनें:
-
-1️⃣ 📦 प्रोडक्ट कैटलॉग
-2️⃣ ❓ पूछताछ
-3️⃣ 🚚 डिलीवरी स्टेटस
-4️⃣ 🔧 सर्विस और सपोर्ट
-5️⃣ 📞 हमसे संपर्क करें
-
-नंबर से जवाब दें (1-5)`,
+    en: "How can we help you today? 😊\nPlease choose an option below:",
+    hi: "आज हम आपकी कैसे मदद कर सकते हैं? 😊\nकृपया नीचे से विकल्प चुनें:",
   },
   catalog: {
     en: `📦 *Our Product Catalog*
@@ -122,14 +101,137 @@ We provide:
 
 🕐 सोम-शनि: 9AM - 6PM`,
   },
+  postAction: {
+    en: "Is there anything else you need?",
+    hi: "क्या आपको और किसी मदद की जरूरत है?",
+  },
+  talkAgent: {
+    en: "👤 Talk to our agent:\n📞 +91-818-780-2314\n🕐 Mon-Sat: 9AM - 6PM",
+    hi: "👤 हमारे एजेंट से बात करें:\n📞 +91-818-780-2314\n🕐 सोम-शनि: 9AM-6PM",
+  },
 };
 
 const getLang = (language) => (language === "hi" ? "hi" : "en");
 
-export const sendGreeting = async (to) => sendMessage(to, messages.greeting);
-export const sendMainMenu = async (to, language = "en") => sendMessage(to, messages.menu[getLang(language)]);
-export const sendCatalog = async (to, language = "en") => sendMessage(to, messages.catalog[getLang(language)]);
-export const sendEnquiry = async (to, language = "en") => sendMessage(to, messages.enquiry[getLang(language)]);
-export const sendDelivery = async (to, language = "en") => sendMessage(to, messages.delivery[getLang(language)]);
-export const sendService = async (to, language = "en") => sendMessage(to, messages.service[getLang(language)]);
-export const sendContact = async (to, language = "en") => sendMessage(to, messages.contact[getLang(language)]);
+const mainMenuSections = {
+  en: [
+    {
+      title: "Our Services",
+      rows: [
+        { id: "menu_catalog", title: "Product Catalog", description: "Browse our full product range" },
+        { id: "menu_enquiry", title: "Make an Enquiry", description: "Ask about products or pricing" },
+        { id: "menu_delivery", title: "Delivery Info", description: "Shipping & delivery details" },
+        { id: "menu_service", title: "Service & Support", description: "Installation & warranty help" },
+        { id: "menu_contact", title: "Contact Us", description: "Get our contact details" },
+      ],
+    },
+  ],
+  hi: [
+    {
+      title: "हमारी सेवाएं",
+      rows: [
+        { id: "menu_catalog", title: "प्रोडक्ट कैटलॉग", description: "हमारी पूरी प्रोडक्ट रेंज देखें" },
+        { id: "menu_enquiry", title: "पूछताछ करें", description: "प्रोडक्ट या कीमत की जानकारी लें" },
+        { id: "menu_delivery", title: "डिलीवरी जानकारी", description: "शिपिंग और डिलीवरी डिटेल्स" },
+        { id: "menu_service", title: "सर्विस और सपोर्ट", description: "इंस्टॉलेशन और वारंटी सहायता" },
+        { id: "menu_contact", title: "संपर्क करें", description: "हमारे संपर्क विवरण पाएं" },
+      ],
+    },
+  ],
+};
+
+export const sendGreeting = async (to) => {
+  try {
+    return await sendButtonMessage(to, messages.greeting, [
+      { id: "lang_en", title: "English" },
+      { id: "lang_hi", title: "हिंदी" },
+    ]);
+  } catch (error) {
+    console.error("Error sending greeting template:", error.message);
+    throw error;
+  }
+};
+
+export const sendMainMenu = async (to, language = "en") => {
+  const lang = getLang(language);
+  try {
+    return await sendListMessage(to, messages.menu[lang], "View Options", mainMenuSections[lang]);
+  } catch (error) {
+    console.error("Error sending main menu template:", error.message);
+    throw error;
+  }
+};
+
+const sendBackToMenuButtons = async (to, language = "en") => {
+  const lang = getLang(language);
+  return sendButtonMessage(to, messages.postAction[lang], [
+    { id: "back_menu", title: "Main Menu" },
+    { id: "talk_agent", title: "Talk to Agent" },
+  ]);
+};
+
+export const sendCatalog = async (to, language = "en") => {
+  const lang = getLang(language);
+  try {
+    await sendMessage(to, messages.catalog[lang]);
+    return await sendBackToMenuButtons(to, lang);
+  } catch (error) {
+    console.error("Error sending catalog template:", error.message);
+    throw error;
+  }
+};
+
+export const sendEnquiry = async (to, language = "en") => {
+  const lang = getLang(language);
+  try {
+    await sendMessage(to, messages.enquiry[lang]);
+    return await sendBackToMenuButtons(to, lang);
+  } catch (error) {
+    console.error("Error sending enquiry template:", error.message);
+    throw error;
+  }
+};
+
+export const sendDelivery = async (to, language = "en") => {
+  const lang = getLang(language);
+  try {
+    await sendMessage(to, messages.delivery[lang]);
+    return await sendBackToMenuButtons(to, lang);
+  } catch (error) {
+    console.error("Error sending delivery template:", error.message);
+    throw error;
+  }
+};
+
+export const sendService = async (to, language = "en") => {
+  const lang = getLang(language);
+  try {
+    await sendMessage(to, messages.service[lang]);
+    return await sendBackToMenuButtons(to, lang);
+  } catch (error) {
+    console.error("Error sending service template:", error.message);
+    throw error;
+  }
+};
+
+export const sendContact = async (to, language = "en") => {
+  const lang = getLang(language);
+  try {
+    await sendMessage(to, messages.contact[lang]);
+    return await sendBackToMenuButtons(to, lang);
+  } catch (error) {
+    console.error("Error sending contact template:", error.message);
+    throw error;
+  }
+};
+
+export const sendAgentMessage = async (to, language = "en") => {
+  const lang = getLang(language);
+  try {
+    await sendMessage(to, messages.talkAgent[lang]);
+    return await sendBackToMenuButtons(to, lang);
+  } catch (error) {
+    console.error("Error sending agent template:", error.message);
+    throw error;
+  }
+};

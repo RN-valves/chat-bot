@@ -1,5 +1,6 @@
 import Session from "../models/Session.js";
 import {
+  sendAgentMessage,
   sendCatalog,
   sendContact,
   sendDelivery,
@@ -10,7 +11,8 @@ import {
 } from "../services/messageTemplates.js";
 
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
-const RESET_TRIGGERS = ["hi", "hello", "hey", "start", "menu", "main"];
+const GREETING_TRIGGERS = ["hi", "hello", "hey", "start"];
+const MENU_TRIGGERS = ["menu", "main"];
 
 const getOrCreateSession = async (phone) => {
   let session = await Session.findOne({ phone });
@@ -61,9 +63,37 @@ const resetIfExpired = async (session) => {
   return false;
 };
 
-const handleMessage = async (from, text) => {
+const extractMessage = (message) => {
+  if (message.type === "text") {
+    return { type: "text", text: message.text?.body || "", id: "" };
+  }
+
+  if (message.type === "interactive") {
+    if (message.interactive?.type === "button_reply") {
+      return {
+        type: "interactive",
+        id: message.interactive.button_reply.id,
+        text: message.interactive.button_reply.title,
+      };
+    }
+
+    if (message.interactive?.type === "list_reply") {
+      return {
+        type: "interactive",
+        id: message.interactive.list_reply.id,
+        text: message.interactive.list_reply.title,
+      };
+    }
+  }
+
+  return { type: "unknown", text: "", id: "" };
+};
+
+const handleMessage = async (from, incomingMessage) => {
   const session = await getOrCreateSession(from);
-  const msg = (text || "").trim().toLowerCase();
+  const msg = incomingMessage || { type: "unknown", text: "", id: "" };
+  const text = (msg.text || "").trim().toLowerCase();
+  const replyId = msg.id || "";
 
   const wasExpired = await resetIfExpired(session);
   if (wasExpired) {
@@ -72,23 +102,31 @@ const handleMessage = async (from, text) => {
   }
 
   await updateSession(from, {});
-  console.log(`Session state for ${from}: step=${session.step}, language=${session.language}, msg=${msg}`);
+  console.log(
+    `Session state for ${from}: step=${session.step}, language=${session.language}, msgType=${msg.type}, text=${text}, id=${replyId}`
+  );
 
-  if (RESET_TRIGGERS.includes(msg)) {
+  if (msg.type === "text" && GREETING_TRIGGERS.includes(text)) {
     await resetSession(from);
     await sendGreeting(from);
     return;
   }
 
+  if (msg.type === "text" && MENU_TRIGGERS.includes(text)) {
+    await updateSession(from, { step: "menu" });
+    await sendMainMenu(from, session.language || "en");
+    return;
+  }
+
   if (session.step === "language") {
-    if (msg === "1") {
+    if (replyId === "lang_en") {
       await updateSession(from, { language: "en", step: "menu" });
       console.log(`Language selected EN by ${from}`);
       await sendMainMenu(from, "en");
       return;
     }
 
-    if (msg === "2") {
+    if (replyId === "lang_hi") {
       await updateSession(from, { language: "hi", step: "menu" });
       console.log(`Language selected HI by ${from}`);
       await sendMainMenu(from, "hi");
@@ -102,27 +140,35 @@ const handleMessage = async (from, text) => {
 
   if (session.step === "menu") {
     const lang = session.language || "en";
-    console.log(`Menu selection from ${from}: ${msg} (${lang})`);
+    console.log(`Menu selection from ${from}: id=${replyId}, text=${text}, lang=${lang}`);
 
-    switch (msg) {
-      case "1":
+    switch (replyId) {
+      case "menu_catalog":
         await sendCatalog(from, lang);
         return;
-      case "2":
+      case "menu_enquiry":
         await sendEnquiry(from, lang);
         return;
-      case "3":
+      case "menu_delivery":
         await sendDelivery(from, lang);
         return;
-      case "4":
+      case "menu_service":
         await sendService(from, lang);
         return;
-      case "5":
+      case "menu_contact":
         await sendContact(from, lang);
         return;
-      default:
+      case "back_menu":
         await sendMainMenu(from, lang);
         return;
+      case "talk_agent":
+        await sendAgentMessage(from, lang);
+        return;
+      default:
+        if (msg.type === "text" && text) {
+          await sendMainMenu(from, lang);
+          return;
+        }
     }
   }
 
@@ -158,14 +204,16 @@ export const receiveWebhook = async (req, res) => {
 
         for (const message of messages) {
           const from = message.from;
-          const text = message.text?.body || "";
+          const extractedMessage = extractMessage(message);
 
-          if (!from || !text) {
+          if (!from || extractedMessage.type === "unknown") {
             continue;
           }
 
-          console.log(`Incoming message from ${from}: ${text}`);
-          await handleMessage(from, text);
+          console.log(
+            `Incoming message from ${from}: type=${extractedMessage.type}, text=${extractedMessage.text}, id=${extractedMessage.id}`
+          );
+          await handleMessage(from, extractedMessage);
         }
       }
     }
